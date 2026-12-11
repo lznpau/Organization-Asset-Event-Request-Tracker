@@ -4,7 +4,16 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
-import { Search, Calendar, User, FileText, ArrowRight } from "lucide-react";
+import {
+  Search,
+  Calendar,
+  User,
+  FileText,
+  ArrowRight,
+  Sparkles,
+  AlertTriangle,
+  CheckCircle2,
+} from "lucide-react";
 import {
   collection,
   getDocs,
@@ -36,6 +45,11 @@ interface AssetRequest {
   remarks: string;
 }
 
+interface CheckResult {
+  summary: string;
+  flags: string[];
+}
+
 function StatusBadge({ status }: { status: RequestStatus }) {
   const styles: Record<RequestStatus, string> = {
     Pending: "bg-amber-50 text-amber-700 border-amber-200",
@@ -50,6 +64,80 @@ function StatusBadge({ status }: { status: RequestStatus }) {
     <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border ${styles[status]}`}>
       {status}
     </span>
+  );
+}
+
+function RequestAiCheckButton({
+  payload,
+}: {
+  payload: {
+    equipment: string;
+    organization: string;
+    date: string;
+    returnDate?: string;
+    quantity: number | string;
+    purpose?: string;
+    remarks?: string;
+  };
+}) {
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<CheckResult | null>(null);
+  const [error, setError] = useState("");
+
+  const handleCheck = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/check-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Check failed");
+      setResult(data);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Something went wrong");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <button
+        type="button"
+        onClick={handleCheck}
+        disabled={loading}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-50 disabled:opacity-50 transition"
+      >
+        <Sparkles className="w-3.5 h-3.5" />
+        <span>{loading ? "Checking..." : "AI Summary & Completeness Check"}</span>
+      </button>
+
+      {error && <p className="text-xs text-rose-600">{error}</p>}
+
+      {result && (
+        <div className="border border-neutral-200 rounded-xl p-3.5 bg-neutral-50 space-y-2 text-xs">
+          <p className="font-medium text-neutral-900">Admin Summary: {result.summary}</p>
+          {result.flags.length === 0 ? (
+            <p className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>No missing or risky details flagged.</span>
+            </p>
+          ) : (
+            <ul className="space-y-1 text-amber-800">
+              {result.flags.map((flag, idx) => (
+                <li key={idx} className="flex items-start gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                  <span>{flag}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -256,6 +344,19 @@ export default function RequestsPage() {
                       Remarks: {req.remarks}
                     </p>
                   )}
+
+                  <RequestAiCheckButton
+                    payload={{
+                      equipment: req.item,
+                      organization: req.org,
+                      date: req.date,
+                      quantity: req.qty,
+                      remarks:
+                        remarkInput[req.id]?.trim() ||
+                        req.remarks ||
+                        `Proof ${req.hasProof || req.proofUrl ? "attached" : "missing"}`,
+                    }}
+                  />
                 </div>
 
                 {isAdmin && (
